@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\BlogPost;
 use App\Models\Course;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Str;
 
 /**
  * Read-side queries shared by the public blog API, the server-rendered HTML and the sitemap.
@@ -15,6 +16,19 @@ class PublicBlog
     {
         return BlogPost::query()->published()->where('slug', $slug)
             ->with(['coverMedia', 'course.coverMedia', 'course.category'])->first();
+    }
+
+    /**
+     * Categories used by published articles, in alphabetical order regardless of accents.
+     *
+     * @return array<int, string>
+     */
+    public function categories(): array
+    {
+        return BlogPost::query()->published()->whereNotNull('category')->where('category', '<>', '')
+            ->distinct()->pluck('category')
+            ->sortBy(fn (string $category): string => Str::lower(Str::ascii($category)))
+            ->values()->all();
     }
 
     /**
@@ -52,7 +66,7 @@ class PublicBlog
     {
         return Course::query()->published()
             ->when($post->course_id, fn ($query, int $courseId) => $query->whereKeyNot($courseId))
-            ->with(['category', 'coverMedia'])
+            ->with(['category', 'coverMedia', 'modalitySummaries'])
             ->orderByDesc('is_featured')->orderBy('sort_order')->orderBy('id')
             ->limit($limit)->get();
     }

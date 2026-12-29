@@ -66,6 +66,14 @@ class Course extends Model
         return $this->hasMany(CourseModality::class);
     }
 
+    /** Published modalities with only what the course cards display. */
+    public function modalitySummaries(): HasMany
+    {
+        return $this->modalities()->published()
+            ->select(['id', 'course_id', 'name', 'workload'])
+            ->orderBy('sort_order')->orderBy('id');
+    }
+
     public function faqs(): HasMany
     {
         return $this->hasMany(CourseFaq::class);

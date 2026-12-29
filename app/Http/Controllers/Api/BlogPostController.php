@@ -19,14 +19,23 @@ class BlogPostController extends Controller
     {
         $page = max(1, min(1000, (int) $request->query('page', 1)));
         $perPage = max(1, min(24, (int) $request->query('per_page', 9)));
-        $key = $this->cache->key('__blog-index__:'.$page.':'.$perPage);
+        $category = $request->validate(['category' => ['nullable', 'string', 'max:60']])['category'] ?? null;
+        $key = $this->cache->key('__blog-index__:'.$page.':'.$perPage.($category !== null ? ':'.$category : ''));
         $json = $this->cache->get($key);
 
         if ($json === null) {
-            $posts = BlogPost::query()->published()->with('coverMedia')->inListingOrder()
+            $categories = $this->blog->categories();
+            $posts = BlogPost::query()->published()
+                ->when($category !== null, fn ($query) => $query->where('category', $category))
+                ->with('coverMedia')->inListingOrder()
                 ->paginate($perPage, ['*'], 'page', $page);
-            $json = BlogPostResource::collection($posts)->response()->getContent();
-            $this->cache->put($key, $json);
+            $json = BlogPostResource::collection($posts)->additional(['meta' => ['categories' => $categories]])
+                ->response()->getContent();
+
+            // Unknown categories are answered but not stored, so arbitrary values cannot fill the cache.
+            if ($category === null || in_array($category, $categories, true)) {
+                $this->cache->put($key, $json);
+            }
         }
 
         return $this->json($json);

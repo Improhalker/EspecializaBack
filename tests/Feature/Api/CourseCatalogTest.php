@@ -6,7 +6,9 @@ use App\Models\Course;
 use App\Models\CourseFaq;
 use App\Models\CourseModality;
 use App\Models\Media;
+use App\Services\PublicCourseCache;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class CourseCatalogTest extends TestCase
@@ -24,6 +26,49 @@ class CourseCatalogTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.0.id', $publishedCourse->id)
             ->assertJsonCount(1, 'data');
+    }
+
+    public function test_listings_summarize_published_modalities_without_prices_or_details(): void
+    {
+        $course = Course::factory()->create(['is_featured' => true]);
+        CourseModality::factory()->for($course)->create(['name' => 'Atualização', 'workload' => '16 horas', 'sort_order' => 2, 'price_mode' => 'visible', 'price' => 350]);
+        CourseModality::factory()->for($course)->create(['name' => 'Formação', 'workload' => '50 horas', 'sort_order' => 1]);
+        CourseModality::factory()->for($course)->create(['name' => 'Oculta', 'is_published' => false]);
+        $summary = [['name' => 'Formação', 'workload' => '50 horas'], ['name' => 'Atualização', 'workload' => '16 horas']];
+
+        $this->getJson('/api/courses')->assertOk()
+            ->assertJsonPath('data.0.modality_summary', $summary)
+            ->assertJsonMissingPath('data.0.modalities');
+        $this->getJson('/api/home')->assertOk()
+            ->assertJsonPath('featured_courses.0.modality_summary', $summary)
+            ->assertJsonMissingPath('featured_courses.0.modalities');
+        $this->getJson('/api/courses/'.$course->slug)->assertOk()
+            ->assertJsonCount(2, 'data.modalities')
+            ->assertJsonMissingPath('data.modality_summary');
+    }
+
+    public function test_course_without_published_modalities_has_an_empty_summary(): void
+    {
+        Course::factory()->create();
+
+        $this->getJson('/api/courses')->assertOk()->assertJsonPath('data.0.modality_summary', []);
+    }
+
+    public function test_listings_load_modalities_without_one_query_per_course(): void
+    {
+        CourseModality::factory()->for(Course::factory()->create())->create();
+        $modalityQueries = function (): int {
+            app(PublicCourseCache::class)->invalidate();
+            DB::enableQueryLog();
+            DB::flushQueryLog();
+            $this->getJson('/api/courses')->assertOk();
+
+            return collect(DB::getQueryLog())->filter(fn (array $query): bool => str_contains($query['query'], 'course_modalities'))->count();
+        };
+        $this->assertSame(1, $modalityQueries());
+
+        Course::factory()->count(3)->create()->each(fn (Course $course) => CourseModality::factory()->for($course)->create());
+        $this->assertSame(1, $modalityQueries());
     }
 
     public function test_returns_course_page_with_published_modalities_and_faqs(): void

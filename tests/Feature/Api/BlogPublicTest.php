@@ -4,7 +4,9 @@ namespace Tests\Feature\Api;
 
 use App\Models\BlogPost;
 use App\Models\Course;
+use App\Models\User;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class BlogPublicTest extends TestCase
@@ -27,6 +29,61 @@ class BlogPublicTest extends TestCase
             ->assertJsonMissingPath('data.0.body');
 
         $this->getJson('/api/blog/posts?per_page=1&page=2')->assertJsonPath('data.0.slug', $older->slug)->assertJsonPath('meta.last_page', 2);
+    }
+
+    public function test_listing_filters_by_category_across_all_pages(): void
+    {
+        $older = BlogPost::factory()->published('2026-10-01')->create(['category' => 'Habilitação e formação']);
+        $newer = BlogPost::factory()->published('2026-10-05')->create(['category' => 'Habilitação e formação']);
+        BlogPost::factory()->published('2026-11-01')->create(['category' => 'Rodovias']);
+        BlogPost::factory()->create(['category' => 'Habilitação e formação']);
+        $query = fn (array $parameters): string => '/api/blog/posts?'.http_build_query($parameters);
+
+        $this->getJson($query(['category' => 'Habilitação e formação', 'per_page' => 1]))
+            ->assertOk()
+            ->assertJsonPath('data.0.slug', $newer->slug)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.last_page', 2);
+        $this->getJson($query(['category' => 'Habilitação e formação', 'per_page' => 1, 'page' => 2]))
+            ->assertJsonPath('data.0.slug', $older->slug);
+        $this->getJson('/api/blog/posts?per_page=1')->assertJsonPath('meta.total', 3);
+    }
+
+    public function test_listing_returns_only_categories_with_published_posts(): void
+    {
+        BlogPost::factory()->published()->create(['category' => 'Rodovias']);
+        BlogPost::factory()->published()->create(['category' => 'Rodovias']);
+        BlogPost::factory()->published()->create(['category' => 'Área de descanso']);
+        BlogPost::factory()->published()->create(['category' => null]);
+        BlogPost::factory()->create(['category' => 'Rascunhos']);
+        BlogPost::factory()->unpublished()->create(['category' => 'Retirados']);
+
+        $this->getJson('/api/blog/posts')->assertJsonPath('meta.categories', ['Área de descanso', 'Rodovias']);
+        $this->getJson('/api/blog/posts?category=Rodovias')->assertJsonPath('meta.categories', ['Área de descanso', 'Rodovias']);
+    }
+
+    public function test_unknown_category_is_empty_and_invalid_category_is_rejected(): void
+    {
+        BlogPost::factory()->published()->create(['category' => 'Rodovias']);
+
+        $this->getJson('/api/blog/posts?category=Inexistente')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/blog/posts?category='.str_repeat('a', 61))->assertUnprocessable()->assertJsonValidationErrors('category');
+        $this->getJson('/api/blog/posts?category[]=Rodovias')->assertUnprocessable()->assertJsonValidationErrors('category');
+    }
+
+    public function test_category_listing_is_cached_separately_and_refreshed_after_an_admin_change(): void
+    {
+        $post = BlogPost::factory()->published()->create(['category' => 'Rodovias']);
+        BlogPost::factory()->published()->create(['category' => 'Habilitação']);
+        $this->getJson('/api/blog/posts?category=Rodovias')->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/blog/posts?category=Habilitação')->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/blog/posts')->assertJsonPath('meta.total', 2);
+
+        Sanctum::actingAs(User::factory()->create(['is_admin' => true, 'must_change_password' => false]));
+        $this->patchJson("/api/admin/blog/posts/{$post->id}/publication", ['status' => 'unpublished'])->assertOk();
+
+        $this->getJson('/api/blog/posts?category=Rodovias')
+            ->assertJsonPath('meta.total', 0)->assertJsonPath('meta.categories', ['Habilitação']);
     }
 
     public function test_drafts_and_unpublished_posts_return_not_found(): void

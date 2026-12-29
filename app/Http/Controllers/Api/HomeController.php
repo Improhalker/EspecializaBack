@@ -41,7 +41,7 @@ class HomeController extends Controller
             $featuredCourses = Course::query()
                 ->published()
                 ->where('is_featured', true)
-                ->with(['category', 'coverMedia'])
+                ->with(['category', 'coverMedia', 'modalitySummaries'])
                 ->orderBy('sort_order')
                 ->orderBy('id')
                 ->take(6)

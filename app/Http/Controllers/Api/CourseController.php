@@ -29,7 +29,7 @@ class CourseController extends Controller
             $databaseStarted = hrtime(true);
             $courses = Course::query()
                 ->published()
-                ->with(['category', 'coverMedia'])
+                ->with(['category', 'coverMedia', 'modalitySummaries'])
                 ->orderBy('sort_order')
                 ->orderBy('id')
                 ->get();

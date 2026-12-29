@@ -42,6 +42,11 @@ class CourseCharacteristicsTest extends TestCase
             ->assertJsonPath('data.modalities.0.characteristics.video_lessons_count', null)
             ->assertJsonPath('data.modalities.1.characteristics.format', 'Presencial');
         $this->assertDatabaseCount('course_modalities', 2);
+
+        $this->getJson('/api/courses')->assertJsonPath('data.0.modality_summary.0.workload', null);
+        $payload['modalities'][0]['workload'] = '50 horas';
+        $this->putJson("/api/admin/courses/{$courseId}", $payload)->assertOk();
+        $this->getJson('/api/courses')->assertJsonPath('data.0.modality_summary.0.workload', '50 horas');
     }
 
     public function test_invalid_or_unknown_characteristics_are_rejected_in_creation_and_update(): void

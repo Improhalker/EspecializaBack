@@ -27,6 +27,8 @@ class CourseResource extends JsonResource
             'description' => $this->when($request->routeIs('courses.show'), $this->description),
             'requirements' => $this->when($request->routeIs('courses.show'), $this->requirements ?? []),
             'category' => $this->whenLoaded('category', fn () => ['id' => $this->category?->id, 'name' => $this->category?->name, 'slug' => $this->category?->slug]),
+            'modality_summary' => $this->whenLoaded('modalitySummaries', fn () => $this->modalitySummaries
+                ->map(fn ($modality) => ['name' => $modality->name, 'workload' => $modality->workload])->all()),
             'modalities' => CourseModalityResource::collection($this->whenLoaded('modalities')),
             'faqs' => $this->when(
                 $this->relationLoaded('faqs') || $this->relationLoaded('sharedFaqs'),
